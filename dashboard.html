@@ -450,12 +450,17 @@ const ttCache={};
 async function fetchSheet(name){const r=await fetch(gviz(name),{credentials:"omit"});return r.text();}
 async function findWeekSheet(monday){
   const key=ymd(monday);if(ttCache[key]!==undefined)return ttCache[key];
+  // ① Google側の自動プログラムが10分ごとに入れている時間割（どの端末でも読める）
+  try{const s=(await db.ref(`monju_dash/timetable/${key}`).once("value")).val();
+    if(s&&s.rows){ttCache[key]={name:s.name,rows:s.rows.map(r=>r.map(x=>String(x??"")))};setTimeout(()=>{delete ttCache[key];},5*60*1000);return ttCache[key];}}
+  catch(e){console.warn("timetable db",e);}
+  // ② 予備：時間割シートを直接読む
   const base=`${monday.getMonth()+1}月${monday.getDate()}日`;
   const fallback=await fetchSheet("__no_such_sheet__");
   for(const n of [base,base+" ",base+"から",base+"の週",`時間割（${base}の週）`]){
-    const t=await fetchSheet(n);if(t!==fallback){ttCache[key]={name:n,rows:parseCSV(t)};return ttCache[key];}
+    const t=await fetchSheet(n);if(t!==fallback){ttCache[key]={name:n,rows:parseCSV(t)};setTimeout(()=>{delete ttCache[key];},5*60*1000);return ttCache[key];}
   }
-  ttCache[key]=null;return null;
+  ttCache[key]=null;setTimeout(()=>{delete ttCache[key];},5*60*1000);return null;
 }
 const TIME_RE=/\d{1,2}\s*[:：]\s*\d{2}/;
 function parseDay(rows,dow){
@@ -501,7 +506,7 @@ async function loadTimetable(){
     const cell=(s,k)=>res.items.filter(i=>i.slot===s&&i.room===k).map(i=>`<div class="cell">${i.time!==s?`<span class="sub">${esc(i.time)}</span>`:""}<span class="cls">${esc(i.cls)}</span><span class="tch">${esc(i.tch)}</span></div>`).join("");
     box.innerHTML=notes+(res.items.length?`<table class="grid4"><colgroup><col style="width:20%"><col><col><col><col></colgroup><tr><th>時間</th><th>1教室</th><th>2教室</th><th>3教室</th><th>4教室</th></tr>`+
       slots.map(s=>`<tr><td class="tm">${esc(s)}</td>${[1,2,3,4].map(k=>`<td>${cell(s,k)}</td>`).join("")}</tr>`).join("")+`</table><div class="small muted" style="margin-top:6px">シート「${esc(sh.name.trim())}」から自動表示</div>`:`<div class="empty">この日の集団授業はありません</div>`);
-  }catch(e){console.error(e);box.innerHTML=`<div class="empty">時間割の読み込みに失敗しました。</div>`;}
+  }catch(e){console.error(e);box.innerHTML=`<div class="empty">時間割の読み込みに失敗しました。1分後に自動でやり直します。</div>`;clearTimeout(window._ttRetry);window._ttRetry=setTimeout(loadTimetable,60000);}
 }
 </script>
 </body>
