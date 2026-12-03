@@ -272,20 +272,34 @@ function tkToggle(k){tkOpen.has(k)?tkOpen.delete(k):tkOpen.add(k);renderTeiki(wi
 // ===== 駐車場（parking-system の予約を読み取り） =====
 const PK_KEY="AIzaSyATFbLulgjdiNNmxTXXqXog7MeSaSCo75I";
 const PK_URL=`https://firestore.googleapis.com/v1/projects/parking-system-349a3/databases/(default)/documents`;
-const SPOTS=[[1,"①","文殊1階"],[2,"②","文殊1階"],[3,"③","文殊1階"],[4,"④","文殊1階"],[5,"⑤","文殊1階"],[6,"⑥","地下403"],[7,"⑦","地下505"],[8,"⑧","離れ4番"],[9,"⑨","文殊向かい"],[10,"⑩","かぎかっこ"],[11,"⑪","かぎかっこ"],[12,"⑫","かぎかっこ"],[13,"⑬","かぎかっこ"],[14,"⑬","かぎかっこ離れ"]];
+const SPOTS=[[1,"①","文殊1階"],[2,"②","文殊1階"],[3,"③","文殊1階"],[4,"④","文殊1階"],[5,"⑤","文殊1階"],[6,"⑥","文殊地下403"],[7,"⑦","文殊地下505"],[8,"⑧","文殊離れ（4番）"],[9,"⑨","文殊向かい"],[10,"⑩","かぎかっこ横"],[11,"⑪","かぎかっこ横"],[12,"⑫","かぎかっこ横"],[13,"⑬","かぎかっこ横"],[14,"⑬","かぎかっこ離れ"]];
 const fsVal=v=>v?Object.values(v)[0]:"";
+const pkQuery=(col,ds)=>fetch(`${PK_URL}:runQuery?key=${PK_KEY}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({structuredQuery:{from:[{collectionId:col}],where:{fieldFilter:{field:{fieldPath:"date"},op:"EQUAL",value:{stringValue:ds}}}}})}).then(r=>r.json()).then(a=>a.filter(x=>x.document).map(x=>x.document.fields));
+const pkList=col=>fetch(`${PK_URL}/${col}?key=${PK_KEY}&pageSize=300`).then(r=>r.json()).then(j=>(j.documents||[]).map(d=>d.fields));
 async function loadParking(){
   const box=document.getElementById("pkList"),sum=document.getElementById("pkSum"),ds=ymd(cur);
   try{
-    const q=await fetch(`${PK_URL}:runQuery?key=${PK_KEY}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({structuredQuery:{from:[{collectionId:"bookings"}],where:{fieldFilter:{field:{fieldPath:"date"},op:"EQUAL",value:{stringValue:ds}}}}})}).then(r=>r.json());
-    const bk=q.filter(x=>x.document).map(x=>{const f=x.document.fields;return{spot:Number(fsVal(f.spotId)),user:fsVal(f.userName),s:fsVal(f.startTime),e:fsVal(f.endTime)};}).sort((a,b)=>a.spot-b.spot||a.s.localeCompare(b.s));
-    const dis=await fetch(`${PK_URL}/disabledSpots?key=${PK_KEY}&pageSize=100`).then(r=>r.json());
-    const off=new Set((dis.documents||[]).map(d=>Number(fsVal(d.fields.spotId))));
-    const used=new Set(bk.map(b=>b.spot));
-    const free=SPOTS.filter(s=>!off.has(s[0])&&!used.has(s[0])).length;
-    sum.innerHTML=`<span class="free">空き ${free}台</span><span>予約 ${used.size}台</span><span class="off">使用不可 ${off.size}台</span>`;
+    // 駐車場アプリと同じ考え方：使用不可 ＞ 固定枠（その日休みでなければ使用中）＞ 予約
+    const [bkF,disF,fxF,abF]=await Promise.all([pkQuery("bookings",ds),pkList("disabledSpots"),pkList("fixedSpots"),pkQuery("fixedAbsences",ds)]);
+    const bk=bkF.map(f=>({spot:Number(fsVal(f.spotId)),user:fsVal(f.userName),s:fsVal(f.startTime),e:fsVal(f.endTime)}));
+    const off=new Set(disF.map(f=>Number(fsVal(f.spotId))));
+    const absent=new Set(abF.map(f=>Number(fsVal(f.spotId))));
+    const fixed={};fxF.forEach(f=>{fixed[Number(fsVal(f.spotId))]=fsVal(f.userName);});
+    const rows=[];
+    SPOTS.forEach(([id])=>{
+      if(off.has(id))return;
+      if(fixed[id]&&!absent.has(id))rows.push({spot:id,user:fixed[id],fixed:true});
+      bk.filter(b=>b.spot===id).forEach(b=>rows.push(b));
+    });
+    const used=new Set(rows.map(r=>r.spot));
+    const nFixed=rows.filter(r=>r.fixed).length,nBk=new Set(rows.filter(r=>!r.fixed).map(r=>r.spot)).size;
+    const free=SPOTS.filter(([id])=>!off.has(id)&&!used.has(id)).length;
+    sum.innerHTML=`<span class="free">空き ${free}台</span><span>固定 ${nFixed}台</span><span>予約 ${nBk}台</span><span class="off">使用不可 ${off.size}台</span>`;
     const name=id=>{const s=SPOTS.find(x=>x[0]===id);return s?`${s[1]} ${s[2]}`:`#${id}`;};
-    box.innerHTML=bk.length?bk.map(b=>`<div class="row"><span><b>${esc(name(b.spot))}</b> ${esc(b.user)}</span><span class="muted">${esc(b.s)}〜${esc(b.e)}</span></div>`).join(""):`<div class="empty">この日の予約はありません</div>`;
+    const freeNames=SPOTS.filter(([id])=>!off.has(id)&&!used.has(id)).map(s=>s[1]).join(" ");
+    box.innerHTML=(rows.length?rows.map(r=>`<div class="row"><span><b>${esc(name(r.spot))}</b> ${esc(r.user)}${r.fixed?' <span class="badge">固定</span>':""}</span><span class="muted">${r.fixed?"終日":esc(r.s)+"〜"+esc(r.e)}</span></div>`).join(""):`<div class="empty">この日の予約・固定枠はありません</div>`)+
+      (freeNames?`<div class="small muted" style="margin-top:6px">空き：${freeNames}</div>`:"")+
+      (absent.size?`<div class="small muted">この日は固定枠を空けている：${[...absent].map(id=>esc(name(id))+(fixed[id]?`（${esc(fixed[id])}）`:"")).join("、")}</div>`:"");
   }catch(e){console.error(e);box.innerHTML=`<div class="empty">駐車場の読み込みに失敗しました。</div>`;}
 }
 setInterval(()=>{if(firebase.auth().currentUser)loadParking();},2*60*1000);
