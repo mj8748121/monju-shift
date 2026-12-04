@@ -461,7 +461,7 @@ function lsLineText(k){
     sec("小テスト",r=>r.quiz)+
     sec("宿題",r=>r.homework?r.homework+(r.hwDue?`（期限：${r.hwDue}）`:""):"")+
     sec("次回の小テスト",r=>r.nextTest)+
-    sec("配布したプリント",r=>(r.handouts||[]).filter(h=>h&&h.n).map(h=>h.n).join("、"))+
+    (()=>{const L=[];recs.forEach((r,j)=>(r.handouts||[]).filter(h=>h&&h.n).forEach(h=>{L.push(`・${multi?`（${j+1}コマ目）`:""}${h.n}`+(/^https?:\/\//.test(h.u||"")?`\n　${h.u}`:""));}));return L.length?`■配布したプリント\n${L.join("\n")}\n`:"";})()+
     `\n宿題と次回の小テストの準備をお願いします。\nご不明な点があれば、お気軽にご連絡ください。\n学習塾 文殊`;
 }
 function lsLineToggle(k){if(lsLine[k]!=null)delete lsLine[k];else lsLine[k]=lsLineText(k);renderLessons();}
