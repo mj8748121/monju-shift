@@ -187,7 +187,7 @@ async function gateLogin(){
 }
 firebase.auth().onAuthStateChanged(u=>{
   document.getElementById("gate").style.display=u?"none":"flex";
-  if(u){render();watchTeiki();hoLoad();}
+  if(u){render();watchTeiki();hoLoad();db.ref("monju_dash/openchat").on("value",s=>{ocUrls=s.val()||{};renderLessons();});}
 });
 
 function moveDay(n){cur.setDate(cur.getDate()+n);render();}
@@ -367,7 +367,7 @@ function renderLessons(){
     const md=new Date(pr&&pr.date+"T00:00:00");
     return `<div class="ls${ended&&!hasDone?" late":""}" id="ls_${k}">
 <div class="hd"><span><b>${esc(i.cls)}</b> <span class="muted small">${esc(i.time)}・${i.room}教室${i.tch?"・"+esc(i.tch):""}</span></span><span>${pst}${st} ${pr?`<button class="btn small" onclick="lsHistToggle('${k}')">${lsHist[k]&&lsHist[k].open?"前回を閉じる":"前回の授業"}</button> `:""}${hasDone?`<button class="btn small" onclick="lsLineToggle('${k}')">${lsLine[k]!=null?"LINE文を閉じる":"LINE文を作成"}</button> `:""}<button class="btn small" onclick="lsToggle('${k}')">${lsOpen===k?"閉じる":"入力・編集"}</button></span></div>
-${lsLine[k]!=null?`<div class="hist"><div class="small muted" style="margin-bottom:4px">生徒・保護者向けの文面です。必要なら直してから「コピー」してLINEに貼り付けてください。</div><textarea id="ln_${k}" style="min-height:220px" oninput="lsLine['${k}']=this.value">${esc(lsLine[k])}</textarea><div style="text-align:right;margin-top:6px"><button class="btn small" onclick="lsLine['${k}']=lsLineText('${k}');renderLessons()">作り直す</button> <button class="btn small" onclick="lsLineCopy('${k}')">コピー</button> <button class="btn primary small" style="background:#06c755;border-color:#06c755" onclick="lsLineSend('${k}')">LINEで送る</button></div><div class="small muted" style="text-align:right;margin-top:2px">「LINEで送る」はスマホで使えます（送り先を選ぶ画面が開きます）</div></div>`:""}
+${lsLine[k]!=null?`<div class="hist"><div class="small muted" style="margin-bottom:4px">生徒・保護者向けの文面です。必要なら直してから「コピー」してLINEに貼り付けてください。</div><textarea id="ln_${k}" style="min-height:220px" oninput="lsLine['${k}']=this.value">${esc(lsLine[k])}</textarea><div style="text-align:right;margin-top:6px"><button class="btn small" onclick="lsLine['${k}']=lsLineText('${k}');renderLessons()">作り直す</button> <button class="btn small" onclick="lsLineCopy('${k}')">コピー</button> <button class="btn primary small" style="background:#06c755;border-color:#06c755" onclick="lsLineOpenChat('${k}')">コピーしてオープンチャットを開く</button></div>${lsOcView(k,i)}</div>`:""}
 ${lsHist[k]&&lsHist[k].open?lsHistView(k):""}
 ${pr&&pr.homework?`<div class="prev">前回（${md.getMonth()+1}/${md.getDate()}）の宿題：${esc(pr.homework)}${pr.hwDue?`（期限：${esc(pr.hwDue)}）`:""}</div>`:""}
 ${pr&&pr.nextTest?`<div class="prev nt">今日の小テスト（${md.getMonth()+1}/${md.getDate()}に予告）：${esc(pr.nextTest)}</div>`:""}
@@ -465,6 +465,28 @@ function lsLineText(k){
     `\n宿題と次回の小テストの準備をお願いします。\nご不明な点があれば、お気軽にご連絡ください。\n学習塾 文殊`;
 }
 function lsLineToggle(k){if(lsLine[k]!=null)delete lsLine[k];else lsLine[k]=lsLineText(k);renderLessons();}
+let ocUrls={};
+function lsOcView(k,i){
+  const ck=lsCk(i.cls),u=ocUrls[ck];
+  return `<div class="small muted" style="text-align:right;margin-top:4px">${u?`このクラスのオープンチャット：登録済み <a href="#" onclick="event.preventDefault();lsOcEdit('${ck}','${esc(i.cls)}')">変更</a>`:`<a href="#" onclick="event.preventDefault();lsOcEdit('${ck}','${esc(i.cls)}')">このクラスのオープンチャットを登録</a>`}</div>`;
+}
+async function lsOcEdit(ck,name){
+  const cur0=ocUrls[ck]||"";
+  const u=prompt(`「${name}」のオープンチャットのリンクを貼り付けてください\n（オープンチャットの「招待」→「リンクをコピー」で取れます。消す場合は空のままOK）`,cur0);
+  if(u===null)return;
+  const v=u.trim();
+  if(v&&!/^https:\/\/(line\.me|liff\.line\.me)\//.test(v)){toast("https://line.me/ から始まるリンクを入れてください");return;}
+  if(v)ocUrls[ck]=v;else delete ocUrls[ck];await db.ref(`monju_dash/openchat/${ck}`).set(v||null);toast(v?"オープンチャットを登録しました":"登録を消しました");
+}
+async function lsLineOpenChat(k){
+  const i=lsItems.find(x=>lsKey(x)===k);if(!i)return;
+  const ck=lsCk(i.cls),u=ocUrls[ck];
+  const ta=document.getElementById(`ln_${k}`);const txt=ta?ta.value:lsLine[k];
+  if(!u){await lsOcEdit(ck,i.cls);if(!ocUrls[ck])return;}
+  try{await navigator.clipboard.writeText(txt);}catch(e){if(ta){ta.select();document.execCommand("copy");}}
+  toast("コピーしました。オープンチャットに貼り付けて送ってください");
+  setTimeout(()=>{location.href=ocUrls[ck];},400);
+}
 function lsLineSend(k){
   const ta=document.getElementById(`ln_${k}`);const txt=ta?ta.value:lsLine[k];
   if(!/iPhone|iPad|Android/i.test(navigator.userAgent)){lsLineCopy(k);alert("「LINEで送る」はスマホのLINEアプリで使えます。PCでは文面をコピーしたので、LINEに貼り付けてください。");return;}
