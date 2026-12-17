@@ -83,6 +83,11 @@ table.tk td.ok{background:#f5fbf8}table.tk td.ok .mini i{background:var(--green)
 .chips{display:flex;gap:3px;flex-wrap:wrap}.chips span{font-size:11px;padding:0 5px;border-radius:5px;background:#f0f1f4;color:#99a}.chips .on{background:var(--greenbg);color:var(--green)}.chips .half{background:var(--goldbg);color:var(--gold)}
 table.tk tr.tkmiss td{background:#fffdf7}.mi{display:inline-block;margin:2px 12px 2px 0;font-size:13px}.mi small{margin-left:4px;color:var(--red);font-size:11px}
 .ok-t{color:var(--green);font-size:12px}
+.stf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 8px}.stf label{font-size:12px;color:var(--muted)}.stf .w{grid-column:1/-1}
+#stForm select,#stForm input:not([type=checkbox]),#stForm textarea{border:1px solid var(--line);border-radius:8px;padding:7px 8px;font-size:14px;font-family:inherit;background:#fff;color:var(--text)}
+.stf select,.stf input,#stForm textarea{display:block;width:100%;min-width:0;margin-top:2px}
+.kd{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:6px;background:#eef2fe;color:var(--blue);margin-right:2px;white-space:nowrap}.kd.h{background:var(--goldbg);color:var(--gold)}.kd.o{background:#f0f3fa;color:var(--muted)}
+@media (max-width:520px){.stf{grid-template-columns:repeat(2,minmax(0,1fr))}#stCard .btn{margin-bottom:4px;white-space:normal}}
 @media (max-width:820px){.grid{grid-template-columns:1fr}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}#dateLabel{font-size:17px;min-width:0}header{flex-wrap:wrap}main{padding:12px}}
 </style>
 </head>
@@ -147,11 +152,11 @@ table.tk tr.tkmiss td{background:#fffdf7}.mi{display:inline-block;margin:2px 12p
 <div class="col">
 <div class="card"><h2>集団授業 <a class="btn small" id="sheetLink" target="_blank" href="https://docs.google.com/spreadsheets/d/13EQ_hRjnpaaDBtxd4L9E5OlUzbAcUFiXqcalVdUIJGU/edit">時間割シート</a></h2><div id="ttBox"><div class="empty">読み込み中…</div></div></div>
 <div class="card"><h2><span>授業メモ <span class="small muted" style="font-weight:400">予定は授業前、実施・小テスト・宿題は授業後に</span></span></h2><div id="lessonBox"><div class="empty">読み込み中…</div></div></div>
+<div class="card" id="stCard"><h2 style="flex-wrap:wrap;gap:6px"><span>学校の予定 <span class="small muted" style="font-weight:400">単元テスト・提出物など。授業メモとLINE文に自動で入ります</span></span> <span><button class="btn small primary" onclick="stAddOpen()">＋予定を追加</button> <button class="btn small" onclick="stLnOpen()">LINE文を作成</button> <button class="btn small" onclick="stOpen()">貼り付けて取り込む</button></span></h2>
+<div id="stForm" style="display:none"></div><div id="stBox"><div class="empty">読み込み中…</div></div></div>
 <div class="card" id="hoCard"><h2>配布物の記録 <span><button class="btn small" onclick="hoLoad()">読み込み・更新</button> <button class="btn small" onclick="hoCsv()">スプレッドシート用に書き出し</button></span></h2>
 <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap"><select id="hoCls" onchange="hoRender()" style="border:1px solid var(--line);border-radius:8px;padding:6px"><option value="">すべてのクラス</option></select><input id="hoQ" placeholder="プリント名で検索" oninput="hoRender()" style="flex:1;min-width:140px;border:1px solid var(--line);border-radius:8px;padding:6px 8px"></div>
 <div id="hoBox"><div class="empty">「読み込み・更新」を押すと、これまでの配布物が一覧で出ます</div></div></div>
-<div class="card" id="stCard"><h2><span>学校のテスト予定 <span class="small muted" style="font-weight:400">単元テスト・小テストなど。授業メモとLINE文に自動で入ります</span></span> <button class="btn small" onclick="stOpen()">貼り付けて取り込む</button></h2>
-<div id="stForm" style="display:none"></div><div id="stBox"><div class="empty">読み込み中…</div></div></div>
 <div class="card"><h2>個別指導 <span><a class="btn small" href="https://kobetool.net/" target="_blank">KoBETool</a> <button class="btn small" onclick="document.getElementById('kbFile').click()">画像を選ぶ</button></span></h2>
 <div id="kbDrop" class="kbdrop" tabindex="0">ここをクリックしてから <b>Ctrl+V</b>（Macは⌘+V）でKoBEToolの画面を貼り付け<br><span class="small muted">スマホは「画像を選ぶ」から写真・スクショを選択</span></div>
 <input type="file" id="kbFile" accept="image/*" style="display:none" onchange="kbUpload(this.files[0]);this.value=''">
@@ -473,28 +478,124 @@ function lsLineText(k){
 let stData={},stDraft=null;
 const ST_SCH=["神森中","仲西中"];
 const stMd=d=>{const x=new Date(d+"T00:00:00");return `${x.getMonth()+1}/${x.getDate()}（${WD[x.getDay()]}）`;};
-function stDetect(cls){const s=String(cls||"").normalize("NFKC");const g=s.match(/中\s*([123])|([123])\s*年/);const gr=g?(g[1]||g[2]):"";const sch=/神森|神/.test(s)?"神森中":/仲西|仲/.test(s)?"仲西中":"";return {gr,sch};}
+// 種類：kind（なければ文から判断）、教科：s、日付：d、内容：t
+const ST_KIND=["単元テスト","小テスト","定期テスト","提出物","その他"],ST_SUBJ=["国語","数学","英語","理科","社会","音楽","美術","保体","技術","家庭科"];
+const stKind=x=>x.kind||(/提出|締切|締め切り|しめきり|課題|宿題/.test(x.t)?"提出物":"テスト");
+const stGrp=x=>{const k=stKind(x);return k==="提出物"?"h":k==="その他"?"o":"t";};
+const stText=x=>{const k=stKind(x);return [x.s&&!x.t.includes(x.s)?x.s:"",x.t,/^(単元|小|定期)テスト$/.test(k)&&!/テスト/.test(x.t)?k:""].filter(Boolean).join(" ");};
+const stTag=x=>`<span class="kd ${stGrp(x)}">${esc(stKind(x))}</span>`;
+const stSame=(a,b)=>a.d===b.d&&a.t===b.t&&(a.s||"")===(b.s||"")&&stKind(a)===stKind(b);
+const stSort=L=>L.sort((a,b)=>a.d.localeCompare(b.d));
+function stDetect(cls){const s=String(cls||"").normalize("NFKC");if(/小学|小\s*\d|高\s*\d|高校/.test(s))return {gr:"",sch:""};const g=s.match(/中\s*([123])|([123])\s*年|^\s*([123])\s*[A-Za-z]/);const gr=g?(g[1]||g[2]||g[3]):"";const sch=/神森|神/.test(s)?"神森中":/仲西|仲/.test(s)?"仲西中":"";return {gr,sch};}
 function stFor(cls,days){
   const {gr,sch}=stDetect(cls);if(!gr)return [];
-  const from=ymd(cur),e=new Date(cur);e.setDate(e.getDate()+days);const to=ymd(e);
+  return stPick(gr,sch,cur,days);
+}
+function stPick(gr,sch,base,days){
+  const from=ymd(base),e=new Date(base);e.setDate(e.getDate()+days);const to=ymd(e);
   const keys=(sch?[sch]:ST_SCH).map(x=>x+gr+"年");
   const out=[];keys.forEach(k=>((stData[k]&&stData[k].items)||[]).forEach(it=>{if(it&&it.d>=from&&it.d<=to)out.push({...it,key:k});}));
-  out.sort((a,b)=>a.d.localeCompare(b.d));out.multi=!sch&&new Set(out.map(x=>x.key)).size>1;return out;
+  stSort(out);out.multi=!sch&&out.length>0;return out;
 }
-function stLine(cls){const L=stFor(cls,14);if(!L.length)return "";return `<div class="prev nt">学校のテスト予定（2週間以内）：${L.map(x=>`${stMd(x.d)} ${L.multi?"["+esc(x.key)+"] ":""}${esc(x.t)}`).join("／")}</div>`;}
-function stLineSec(cls){const L=stFor(cls,14);if(!L.length)return "";return `■学校のテスト予定（2週間以内）\n${L.map(x=>`・${stMd(x.d)} ${L.multi?"["+x.key+"] ":""}${x.t}`).join("\n")}\n`;}
+function stLine(cls){const L=stFor(cls,14);if(!L.length)return "";return `<div class="prev nt">学校の予定（2週間以内）：${L.map(x=>`${stMd(x.d)} ${L.multi?"["+esc(x.key)+"] ":""}${stGrp(x)==="h"?"提出 ":""}${esc(stText(x))}`).join("／")}</div>`;}
+// LINE文：テスト・提出物・その他に分けて出す
+function stSecs(L,note){
+  return [["t","学校のテスト"],["h","学校の提出物"],["o","学校のその他の予定"]].map(([g,ti])=>{const M=L.filter(x=>stGrp(x)===g);
+    return M.length?`■${ti}${note}\n${M.map(x=>`・${stMd(x.d)}${g==="h"?"まで":""} ${L.multi?"["+x.key+"] ":""}${stText(x)}`).join("\n")}\n`:"";}).join("");
+}
+function stLineSec(cls){return stSecs(stFor(cls,14),"（2週間以内）");}
+let stRows=[];
 function stRender(){
   const box=document.getElementById("stBox");if(!box)return;const today=ymd(new Date());
-  const keys=Object.keys(stData).sort();
-  const html=keys.map(k=>{const v=stData[k]||{};const L=(v.items||[]).filter(x=>x&&x.d>=today);if(!L.length)return "";const u=v.at?new Date(v.at):null;
-    return `<div style="margin-bottom:10px"><div><b>${esc(k)}</b> <span class="small muted">${u?`更新 ${u.getMonth()+1}/${u.getDate()}${v.by?"・"+esc(v.by):""}`:""}</span></div>${L.map(x=>`<div class="row"><span><span class="muted">${stMd(x.d)}</span> ${esc(x.t)}</span><button class="x" title="削除" onclick="stDel('${esc(k)}','${x.d}','${encodeURIComponent(x.t)}')">✕</button></div>`).join("")}</div>`;}).join("");
-  box.innerHTML=html||`<div class="empty">今日以降のテスト予定はありません。「貼り付けて取り込む」から入れてください</div>`;
+  const keys=Object.keys(stData).sort();stRows=[];
+  const html=keys.map(k=>{const v=stData[k]||{};const L=stSort((v.items||[]).filter(x=>x&&x.d>=today));if(!L.length)return "";const u=v.at?new Date(v.at):null;
+    return `<div style="margin-bottom:10px"><div><b>${esc(k)}</b> <span class="small muted">${u?`更新 ${u.getMonth()+1}/${u.getDate()}${v.by?"・"+esc(v.by):""}`:""}</span></div>${L.map(x=>{const j=stRows.push({k,x})-1;return `<div class="row"><span><span class="muted">${stMd(x.d)}</span> ${stTag(x)} ${esc(stText(x))}</span><span style="white-space:nowrap"><button class="x" title="直す" onclick="stAddOpen(${j})">✎</button><button class="x" title="削除" onclick="stDel(${j})">✕</button></span></div>`;}).join("")}</div>`;}).join("");
+  box.innerHTML=html||`<div class="empty">今日以降の予定はありません。「＋予定を追加」から入れてください</div>`;
 }
-async function stDel(k,d,t){t=decodeURIComponent(t);if(!confirm(`${stMd(d)} ${t}\nを削除しますか？`))return;const it=((stData[k]&&stData[k].items)||[]).filter(x=>!(x.d===d&&x.t===t));await db.ref(`monju_dash/schoolTests/${k}/items`).set(it.length?it:null);toast("削除しました");}
+// 同時に入力しても消えないよう、最新の内容を読んでから書きかえる
+async function stChange(k,by,fn){
+  const r=await db.ref(`monju_dash/schoolTests/${k}`).transaction(v=>{v=v||{};const it=stSort(fn((v.items||[]).filter(Boolean)));return it.length?{items:it,by:by==null?(v.by||""):by,at:Date.now()}:null;});
+  if(!r.committed)throw new Error("not committed");
+}
+async function stDel(j){
+  const {k,x}=stRows[j];if(!confirm(`${k}\n${stMd(x.d)} ${stText(x)}\nを削除しますか？`))return;
+  try{await stChange(k,null,L=>L.filter(y=>!stSame(x,y)));toast("削除しました");}catch(e){console.error(e);toast("削除に失敗しました");}
+}
+let stMode="",stEdit=null;
+function stShow(m){const f=document.getElementById("stForm");stDraft=null;stEdit=null;
+  if(stMode===m){stMode="";f.style.display="none";f.innerHTML="";return null;}
+  stMode=m;f.style.display="block";return f;}
+const stOpt=(L,v)=>L.map(x=>`<option${x===v?" selected":""}>${x}</option>`).join("");
+const stMem=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||"";localStorage.setItem(k,v);}catch(e){}return "";};
+// ----- 1件ずつ入れる -----
+function stAddOpen(j){
+  const ed=j!=null?stRows[j]:null;if(ed||stEdit)stMode="";
+  const f=stShow("add");if(!f)return;stEdit=ed;
+  const x=ed?ed.x:{},sch=ed?ed.k.slice(0,-2):stMem("stSch"),gr=ed?ed.k.slice(-2,-1):stMem("stGr");
+  const kind=ed?(ST_KIND.includes(stKind(x))?stKind(x):"単元テスト"):"単元テスト";
+  f.innerHTML=`<form class="hist" onsubmit="stAddSave(event)"><div class="small muted" style="margin-bottom:6px">${ed?"予定を直しています":"生徒の名前は書かないでください（LINE文にそのまま出ます）"}</div><div class="stf">
+<label>学校<select name="sch" required><option value="">選ぶ</option>${stOpt(ST_SCH,sch)}</select></label>
+<label>学年<select name="gr" required><option value="">選ぶ</option>${["1","2","3"].map(g=>`<option value="${g}"${g===gr?" selected":""}>${g}年</option>`).join("")}</select></label>
+<label>種類<select name="kind" onchange="stKindChg(this.form)">${stOpt(ST_KIND,kind)}</select></label>
+<label>教科<select name="s"><option value="">なし</option>${stOpt(ST_SUBJ,x.s||"")}</select></label>
+<label><span id="stDl">日付</span><input type="date" name="d" required value="${esc(x.d||"")}"></label>
+<label>記入者<input name="by" required value="${esc(stMem("stBy"))}"></label>
+<label class="w">内容<input name="t" required value="${esc(x.t||"")}"></label></div>
+<div style="text-align:right;margin-top:8px"><button type="button" class="btn small" onclick="stShow(stMode)">閉じる</button> <button class="btn primary small">${ed?"直して保存":"登録（続けて入れられます）"}</button></div></form>`;
+  stKindChg(f.querySelector("form"));
+  if(ed)f.scrollIntoView({block:"center"});
+}
+function stKindChg(fm){const h=fm.kind.value==="提出物";document.getElementById("stDl").textContent=h?"提出日":"日付";
+  fm.t.placeholder=h?"例：ワーク p.50〜61":fm.kind.value==="その他"?"例：実力テスト範囲の配布":"例：Lesson7／比例と反比例";}
+async function stAddSave(e){
+  e.preventDefault();const fm=e.target,o={};new FormData(fm).forEach((v,k)=>o[k]=String(v).trim());
+  if(!o.t){toast("内容を入れてください");return;}
+  const k=`${o.sch}${o.gr}年`,it={d:o.d,kind:o.kind,s:o.s,t:o.t},ed=stEdit;
+  if(o.d<ymd(new Date())&&!confirm(`${stMd(o.d)} は過ぎた日です。このまま登録しますか？`))return;
+  const btn=fm.querySelector("button.primary");btn.disabled=true;
+  try{
+    let dup=false;
+    await stChange(k,o.by,L=>{if(ed&&ed.k===k)L=L.filter(y=>!stSame(ed.x,y));dup=L.some(y=>stSame(it,y));return dup?L:L.concat(it);});
+    if(ed&&ed.k!==k)await stChange(ed.k,null,L=>L.filter(y=>!stSame(ed.x,y)));
+    stMem("stBy",o.by);stMem("stSch",o.sch);stMem("stGr",o.gr);
+    toast(dup?"同じ予定がすでに入っています":`${k} ${stMd(o.d)} ${stText(it)} を登録しました`);
+    if(ed){stShow(stMode);return;}
+    if(!dup){fm.t.value="";fm.t.focus();}
+  }catch(err){console.error(err);toast("保存に失敗しました");}
+  btn.disabled=false;
+}
+// ----- 予定だけのLINE文 -----
+function stLnOpen(){
+  const f=stShow("line");if(!f)return;
+  f.innerHTML=`<div class="hist"><div class="small muted" style="margin-bottom:6px">今日からの予定を、生徒・保護者向けの文にします。必要なら直してから「コピー」してLINEに貼り付けてください。</div><div class="stf">
+<label>学年<select id="slGr" onchange="stLnMake()">${["1","2","3"].map(g=>`<option value="${g}"${g===stMem("stGr")?" selected":""}>中${g}</option>`).join("")}</select></label>
+<label>学校<select id="slSch" onchange="stLnMake()"><option value="">両方</option>${stOpt(ST_SCH,stMem("stSch"))}</select></label>
+<label>期間<select id="slDay" onchange="stLnMake()"><option value="7">1週間</option><option value="14" selected>2週間</option><option value="31">1か月</option><option value="366">すべて</option></select></label></div>
+<textarea id="slTxt" style="min-height:270px;margin-top:8px"></textarea><div id="slBtn" style="text-align:right;margin-top:6px"></div></div>`;
+  stLnMake();
+}
+function stLnMake(){
+  const g=id=>document.getElementById(id).value,gr=g("slGr"),sch=g("slSch"),days=Number(g("slDay")),b=new Date();b.setHours(0,0,0,0);
+  const L=stPick(gr,sch,b,days),ta=document.getElementById("slTxt"),bt=document.getElementById("slBtn");
+  if(!L.length){ta.value="";ta.placeholder="この期間の予定はありません";bt.innerHTML="";return;}
+  const G=new Set(L.map(stGrp)),end=G.has("t")&&G.has("h")?"テストの準備と、提出物の確認をお願いします。":G.has("t")?"テストの準備をお願いします。":G.has("h")?"提出物の確認をお願いします。":"確認をお願いします。";
+  ta.value=`【文殊】${sch?`${sch}${gr}年`:`中${gr}`} 学校の予定（${b.getMonth()+1}/${b.getDate()}時点）\n\n${stSecs(L,"")}\n${end}\n日程が変わったときや、ほかの予定があるときは教えてください。\n学習塾 文殊`;
+  // この学年・学校に合う、登録済みのオープンチャット
+  const oc=Object.keys(ocUrls).filter(c=>{const x=stDetect(c);return x.gr===gr&&(!sch||!x.sch||x.sch===sch);}).sort();
+  bt.innerHTML=`<button class="btn small" onclick="stLnCopy()">コピー</button> `+oc.map(c=>`<button class="btn primary small" style="background:#06c755;border-color:#06c755" onclick="stLnCopy('${esc(c)}')">コピーして「${esc(c)}」のオープンチャットを開く</button>`).join(" ")+
+    (oc.length?"":`<div class="small muted" style="margin-top:4px">この学年のオープンチャットは未登録です。<a href="#" onclick="event.preventDefault();stLnReg('中${gr}${sch.replace("中","")}')">登録する</a></div>`);
+}
+async function stLnReg(c){const tx=document.getElementById("slTxt").value;await lsOcEdit(c,c);stLnMake();document.getElementById("slTxt").value=tx;}
+async function stLnCopy(c){
+  const ta=document.getElementById("slTxt");
+  try{await navigator.clipboard.writeText(ta.value);}catch(e){ta.select();document.execCommand("copy");}
+  toast(c?"コピーしました。オープンチャットに貼り付けて送ってください":"コピーしました。LINEに貼り付けてください");
+  if(c)setTimeout(()=>{location.href=ocUrls[c];},400);
+}
+// ----- 文章を貼り付けてまとめて入れる -----
 function stOpen(){
-  const f=document.getElementById("stForm");if(f.style.display!=="none"){f.style.display="none";stDraft=null;return;}
-  f.style.display="block";stDraft=null;
-  f.innerHTML=`<div class="hist"><div class="small muted" style="margin-bottom:6px">プロジェクトで出した日程の文章を、そのまま貼り付けてください。保存すると、その学校・学年の予定は貼り付けた内容に<b>置き換わります</b>（最新の一覧を毎回貼る想定です）。</div>
+  const f=stShow("paste");if(!f)return;
+  f.innerHTML=`<div class="hist"><div class="small muted" style="margin-bottom:6px">日程の文章を、そのまま貼り付けてください。テストか提出物かは、文の中の「提出」「課題」などの言葉で分けます（読み取ったあとに直せます）。</div>
 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px"><select id="stSch">${ST_SCH.map(x=>`<option>${x}</option>`).join("")}</select><select id="stGr"><option value="1">1年</option><option value="2">2年</option><option value="3">3年</option></select>
 <label class="small" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="stNm" checked>「○組（生徒名）」の生徒名を外す</label></div>
 <textarea id="stTxt" style="min-height:160px" placeholder="例）12/10(木) 英語 Lesson6 単元テスト" oninput="stGuess()"></textarea>
@@ -515,7 +616,7 @@ function stParse(text,base,dropNames){
       c={d:`${y}-${String(mo).padStart(2,"0")}-${String(da).padStart(2,"0")}`,t};items.push(c);
     }else if(c&&!/^[【\[=]/.test(l)){c.t+=(c.t?"／":"")+l;}
   }
-  return items.map(x=>{let t=x.t;if(dropNames)t=t.replace(/(組)\s*\([^)]*\)\s*/g,"$1 ");return {d:x.d,t:t.replace(/\s+/g," ").trim()};}).filter(x=>x.t&&!/終了/.test(x.t));
+  return items.map(x=>{let t=x.t;if(dropNames)t=t.replace(/(組)\s*\([^)]*\)\s*/g,"$1 ");t=t.replace(/\s+/g," ").trim();const kd=stKind({t});return {d:x.d,kind:kd==="テスト"?(/小テスト/.test(t)?"小テスト":/(中間|期末|定期|学年末)/.test(t)?"定期テスト":/テスト|単元/.test(t)?"単元テスト":"その他"):kd,t};}).filter(x=>x.t&&!/終了/.test(x.t));
 }
 function stRead(){
   stDraft=stParse(document.getElementById("stTxt").value,new Date(),document.getElementById("stNm").checked);stPrevRender();
@@ -523,17 +624,19 @@ function stRead(){
 function stPrevRender(){
   const el=document.getElementById("stPrev");if(!el)return;
   if(!stDraft.length){el.innerHTML=`<div class="empty">日付のついた予定が見つかりませんでした。「12/10(木) 英語 単元テスト」のように日付から始まる形か確認してください</div>`;return;}
-  el.innerHTML=`<div class="small muted" style="margin:8px 0 4px">読み取った結果（${stDraft.length}件）。直してから保存できます</div>`+stDraft.map((x,j)=>`<div style="display:flex;gap:4px;margin-bottom:4px"><input type="date" value="${x.d}" onchange="stDraft[${j}].d=this.value" style="width:150px"><input value="${esc(x.t)}" oninput="stDraft[${j}].t=this.value" style="flex:1"><button class="x" onclick="stDraft.splice(${j},1);stPrevRender()">✕</button></div>`).join("")+
-  `<div style="text-align:right;margin-top:6px"><button class="btn small" onclick="stDraft.push({d:ymd(new Date()),t:''});stPrevRender()">1行追加</button> <button class="btn primary small" onclick="stSave()">保存（この学年の予定を置き換え）</button></div>`;
+  el.innerHTML=`<div class="small muted" style="margin:8px 0 4px">読み取った結果（${stDraft.length}件）。直してから保存できます</div>`+stDraft.map((x,j)=>`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px"><input type="date" value="${x.d}" onchange="stDraft[${j}].d=this.value" style="width:140px"><select onchange="stDraft[${j}].kind=this.value">${stOpt(ST_KIND,x.kind)}</select><input value="${esc(x.t)}" oninput="stDraft[${j}].t=this.value" style="flex:1 1 200px;min-width:0"><button class="x" onclick="stDraft.splice(${j},1);stPrevRender()">✕</button></div>`).join("")+
+  `<div style="text-align:right;margin-top:6px"><button class="btn small" onclick="stDraft.push({d:ymd(new Date()),kind:'単元テスト',t:''});stPrevRender()">1行追加</button> <button class="btn small" onclick="stSave(true)">今の予定を消して置き換え</button> <button class="btn primary small" onclick="stSave(false)">今の予定に足して保存</button></div>`;
 }
-async function stSave(){
+async function stSave(rep){
   const k=document.getElementById("stSch").value+document.getElementById("stGr").value+"年";
-  const items=stDraft.filter(x=>x.d&&x.t.trim()).map(x=>({d:x.d,t:x.t.trim()})).sort((a,b)=>a.d.localeCompare(b.d));
+  const items=stDraft.filter(x=>x.d&&x.t.trim()).map(x=>({d:x.d,kind:x.kind,s:"",t:x.t.trim()}));
   if(!items.length){toast("保存する予定がありません");return;}
-  if(stData[k]&&!confirm(`${k}の予定を、読み取った${items.length}件に置き換えます。よろしいですか？`))return;
-  const by=prompt("入力した人の名前","");if(by===null)return;
-  await db.ref(`monju_dash/schoolTests/${k}`).set({items,by:by.trim(),at:Date.now()});
-  toast(`${k}のテスト予定を保存しました`);stOpen();
+  if(rep&&stData[k]&&!confirm(`${k}に今入っている予定（提出物もふくむ）をすべて消して、読み取った${items.length}件に置き換えます。よろしいですか？`))return;
+  const by=prompt("入力した人の名前",stMem("stBy"));if(by===null)return;
+  try{
+    await stChange(k,by.trim(),L=>items.reduce((a,x)=>a.some(y=>stSame(x,y))?a:a.concat(x),rep?[]:L));
+    stMem("stBy",by.trim());toast(`${k}の予定を保存しました`);stShow(stMode);
+  }catch(e){console.error(e);toast("保存に失敗しました");}
 }
 function lsLineToggle(k){if(lsLine[k]!=null)delete lsLine[k];else lsLine[k]=lsLineText(k);renderLessons();}
 let ocUrls={};
