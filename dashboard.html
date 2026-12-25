@@ -394,7 +394,7 @@ ${pv.by||pb.by?`<div class="small muted" style="margin-top:4px">記入：${esc(p
 <button type="button" class="btn small" onclick="this.nextElementSibling.click()">${lsImg[k]?"写真を差し替え":"写真を追加"}</button><input type="file" accept="image/*" style="display:none" onchange="lsImgUp('${k}',this.files[0]);this.value=''">
 ${lsImg[k]?`<button type="button" class="btn small" onclick="lsImgDel('${k}')">写真を削除</button>`:""}</div>
 <label>スタッフ用メモ <span class="lock">※生徒・保護者には出しません</span></label><textarea name="memo">${esc(pv.memo||"")}</textarea>
-<label>記入者</label><input name="by" required value="${esc(pb.by||pv.by||i.tch||"")}">
+<label>記入者</label><input name="by" required value="${esc(pb.by||pv.by||(i.subject?"":i.tch)||"")}">
 <div style="margin-top:8px;text-align:right"><button class="btn primary">保存</button></div>
 </form></div>`;}).join("");
   const nf=keep&&document.querySelector(`#ls_${lsOpen} form`);
@@ -780,13 +780,43 @@ function parseDay(rows,dow){
   }
   return blocks.length?{items:[],notes:[]}:null;
 }
+// 講習の時間割（週のタブではなく、1つのタブに日付ごとに並んでいるもの）。講習が増えたら1行足す
+const COURSE_TABS=[{name:"2026冬期講習",from:"2026-12-26",to:"2027-01-05"}];
+const courseCache={};
+async function courseRows(name){
+  if(courseCache[name])return courseCache[name];
+  const rows=parseCSV(await fetchSheet(name));
+  courseCache[name]=rows;setTimeout(()=>{delete courseCache[name];},5*60*1000);return rows;
+}
+function parseCourseDay(rows,ds){
+  const DATE_RE=/^(\d{4})年(\d{1,2})月(\d{1,2})日/;
+  const g=(r,c)=>((rows[r]||[])[c]||"").trim();
+  const dateOf=v=>{const m=v.trim().match(DATE_RE);return m?`${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`:"";};
+  const heads=rows.map((row,r)=>row.some(v=>dateOf(v))?r:-1).filter(r=>r>=0);
+  if(!heads.length)return null;
+  for(let h=0;h<heads.length;h++){
+    const r0=heads[h],c0=rows[r0].findIndex(v=>dateOf(v)===ds);if(c0<0)continue;
+    const end=heads[h+1]||rows.length;let hr=-1,c1=-1;
+    for(let r=r0+1;r<end&&hr<0;r++)for(let c=c0+1;c<=c0+3;c++)if(g(r,c)==="1教室"){hr=r;c1=c;break;}
+    if(hr<0)return null;
+    const items=[];
+    for(let r=hr+1;r<end;r++){
+      const t=g(r,c0);if(!TIME_RE.test(t))continue;
+      const nextIsSubject=r+1<end&&!TIME_RE.test(g(r+1,c0));
+      for(let k=1;k<=4;k++){const cls=g(r,c1+k-1).replace(/^中[3３]\s*([ABＡＢ])$/,"3$1");/* ふだんのクラス名（3A・3B）にそろえる */if(cls)items.push({slot:t,time:t,room:k,cls,tch:nextIsSubject?g(r+1,c1+k-1):"",subject:true});}
+    }
+    return {items,notes:[]};
+  }
+  return {items:[],notes:[]};
+}
 async function loadTimetable(){
   const box=document.getElementById("ttBox"),d=new Date(cur);
   const mon=new Date(d);mon.setDate(d.getDate()-((d.getDay()+6)%7));
   try{
-    const sh=await findWeekSheet(mon);
+    const ds=ymd(d),course=COURSE_TABS.find(x=>ds>=x.from&&ds<=x.to);
+    const sh=course?{name:course.name,rows:await courseRows(course.name)}:await findWeekSheet(mon);
     if(!sh){setLessonItems([]);box.innerHTML=`<div class="empty">${mon.getMonth()+1}月${mon.getDate()}日の週の時間割シートが見つかりません。<br>右上の「時間割シート」から確認してください。</div>`;document.getElementById("tClass").textContent="–";return;}
-    const res=parseDay(sh.rows,d.getDay());
+    const res=course?parseCourseDay(sh.rows,ds):parseDay(sh.rows,d.getDay());
     if(!res){setLessonItems([]);box.innerHTML=`<div class="empty">この日の時間割を読み取れませんでした（シート「${esc(sh.name.trim())}」）。右上の「時間割シート」から確認してください。</div>`;document.getElementById("tClass").textContent="–";return;}
     const its=res.items.filter(i=>!/^(面談)$/.test(i.cls));
     setLessonItems(res.items);
